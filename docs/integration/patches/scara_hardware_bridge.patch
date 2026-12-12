@@ -1,0 +1,1396 @@
+diff --git acurrent/src/scara_hardware_bridge/config/hardware.yaml bcurrent/src/scara_hardware_bridge/config/hardware.yaml
+new file mode 100644
+index 0000000..7e1fc59
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/config/hardware.yaml
+@@ -0,0 +1,15 @@
++mode: DRY_RUN
++calibration: {required_for_hardware: true, robot1_confirmed: true, physical_position: 'J2=-90deg,J3=0deg equals simulation home J2=+90deg,J3=0deg'}
++serial: {port: /dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_24238313635351910130-if00, baud: 115200, timeout_s: 2.0, ack_timeout_s: 3.0}
++limits: {max_speed_deg_s: 30.0, max_acceleration_deg_s2: 60.0}
++motor:
++  steps_per_revolution: 200
++  microsteps: 1
++  gearbox_ratio: 16.0
++  enable_pin: 8
++  joints:
++    j2: {axis: X, step_pin: 2, dir_pin: 5, direction_sign: 1, calibration_offset_deg: 0.0}
++    j3: {axis: Y, step_pin: 3, dir_pin: 6, direction_sign: 1, calibration_offset_deg: 0.0}
++robots:
++  robot1: {j2: {direction_sign: 1, calibration_offset_deg: 0.0}, j3: {direction_sign: 1, calibration_offset_deg: 0.0}}
++  robot2: {j2: {direction_sign: 1, calibration_offset_deg: 0.0}, j3: {direction_sign: 1, calibration_offset_deg: 0.0}}
+diff --git acurrent/src/scara_hardware_bridge/firmware/README.md bcurrent/src/scara_hardware_bridge/firmware/README.md
+new file mode 100644
+index 0000000..d5dc612
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/firmware/README.md
+@@ -0,0 +1,3 @@
++The existing firmware accepts newline-terminated relative `X<degrees>` and `Y<degrees>` commands and replies `Done`. It is blocking and sequential, so it cannot reproduce synchronized MoveIt motion. The bridge defaults to dry-run and never opens a serial port automatically.
++
++Future synchronized protocol proposal: `TRAJ robot1 N`, timestamped absolute J2/J3 step rows, `COMMIT`, `ACK <index>`, `DONE`, and `ABORT`. This is not implemented or sent to hardware.
+diff --git acurrent/src/scara_hardware_bridge/firmware/scara_angle_controller/scara_angle_controller.ino bcurrent/src/scara_hardware_bridge/firmware/scara_angle_controller/scara_angle_controller.ino
+new file mode 100644
+index 0000000..67d568f
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/firmware/scara_angle_controller/scara_angle_controller.ino
+@@ -0,0 +1,495 @@
++#include <Arduino.h>
++#include <avr/interrupt.h>
++#include <util/atomic.h>
++#include <math.h>
++#include <stdlib.h>
++#include <string.h>
++
++// ================= HARDWARE =================
++
++const byte STEP[2] = {2, 3};
++const byte DIR[2]  = {5, 6};
++const byte EN = 8;
++
++const float STEPS_DEG = 3200.0 / 360.0;
++const uint32_t MAX_STEP_RATE = 300;
++
++// Timer1: one interrupt every 100 us.
++const uint32_t TICKS_PER_MS = 10;
++
++const uint16_t MAX_SEGMENTS = 128;
++
++// ================= TRAJECTORY BUFFER =================
++
++struct Segment {
++    int16_t x;
++    int16_t y;
++    uint16_t ms;
++};
++
++Segment segments[MAX_SEGMENTS];
++
++uint16_t expectedCount = 0;
++uint16_t loadedCount = 0;
++
++volatile uint16_t activeIndex = 0;
++
++volatile bool running = false;
++volatile bool donePending = false;
++
++bool homed = false;
++bool enabled = false;
++
++volatile int16_t position[2] = {0, 0};
++
++uint32_t distance[2];
++uint32_t accumulator[2];
++
++int8_t direction[2];
++
++uint32_t segmentTicks;
++uint32_t elapsedTicks;
++
++char buffer[80];
++byte bufferIndex = 0;
++bool overflow = false;
++
++// ================= SAFETY =================
++
++void shutdownMotion() {
++
++    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
++
++        TIMSK1 &= ~_BV(OCIE1A);
++
++        running = false;
++        donePending = false;
++    }
++
++    digitalWrite(EN, HIGH);
++
++    digitalWrite(STEP[0], LOW);
++    digitalWrite(STEP[1], LOW);
++
++    enabled = false;
++    homed = false;
++
++    expectedCount = 0;
++    loadedCount = 0;
++}
++
++void fault(const char* reason) {
++
++    shutdownMotion();
++
++    Serial.print("FAULT ");
++    Serial.println(reason);
++}
++
++// ================= TIMER =================
++
++void setupTimer() {
++
++    TCCR1A = 0;
++    TCCR1B = 0;
++
++    TCNT1 = 0;
++
++    // 16 MHz / 8 / 200 = 10 kHz
++    OCR1A = 199;
++
++    TCCR1B = _BV(WGM12) | _BV(CS11);
++
++    TIMSK1 &= ~_BV(OCIE1A);
++}
++
++// Load next segment without stopping motion.
++
++void loadSegment(uint16_t index) {
++
++    Segment &s = segments[index];
++
++    int16_t target[2] = {s.x, s.y};
++
++    segmentTicks = (uint32_t)s.ms * TICKS_PER_MS;
++
++    elapsedTicks = 0;
++
++    for (byte i = 0; i < 2; i++) {
++
++        long delta = (long)target[i] - position[i];
++
++        direction[i] = delta >= 0 ? 1 : -1;
++
++        distance[i] = labs(delta);
++
++        accumulator[i] = 0;
++
++        // Preserve both corrected motor directions.
++        digitalWrite(
++            DIR[i],
++            direction[i] < 0 ? HIGH : LOW
++        );
++    }
++}
++
++// ================= MOTOR EXECUTION =================
++
++ISR(TIMER1_COMPA_vect) {
++
++    if (!running)
++        return;
++
++    bool pulse[2] = {false, false};
++
++    for (byte i = 0; i < 2; i++) {
++
++        accumulator[i] += distance[i];
++
++        if (accumulator[i] >= segmentTicks) {
++
++            accumulator[i] -= segmentTicks;
++
++            pulse[i] = true;
++
++            digitalWrite(STEP[i], HIGH);
++        }
++    }
++
++    if (pulse[0] || pulse[1]) {
++
++        delayMicroseconds(4);
++
++        for (byte i = 0; i < 2; i++) {
++
++            if (pulse[i]) {
++
++                digitalWrite(STEP[i], LOW);
++
++                position[i] += direction[i];
++            }
++        }
++    }
++
++    elapsedTicks++;
++
++    if (elapsedTicks >= segmentTicks) {
++
++        activeIndex++;
++
++        if (activeIndex >= loadedCount) {
++
++            running = false;
++
++            TIMSK1 &= ~_BV(OCIE1A);
++
++            donePending = true;
++
++        } else {
++
++            loadSegment(activeIndex);
++        }
++    }
++}
++
++// ================= VALIDATION =================
++
++bool parseNumber(char* token, long &value) {
++
++    if (!token)
++        return false;
++
++    char* end;
++
++    value = strtol(token, &end, 10);
++
++    return end != token && *end == '\0';
++}
++
++bool validSegment(long x, long y, long ms) {
++
++    if (ms < 1 || ms > 60000)
++        return false;
++
++    // Hardware-relative limits.
++    if (x < lround(-235.0 * STEPS_DEG) ||
++        x > lround(55.0 * STEPS_DEG))
++        return false;
++
++    if (y < lround(-155.0 * STEPS_DEG) ||
++        y > lround(155.0 * STEPS_DEG))
++        return false;
++
++    long oldX = position[0];
++    long oldY = position[1];
++
++    if (loadedCount > 0) {
++
++        oldX = segments[loadedCount - 1].x;
++        oldY = segments[loadedCount - 1].y;
++    }
++
++    uint32_t dx = labs(x - oldX);
++    uint32_t dy = labs(y - oldY);
++
++    if (dx * 1000UL > MAX_STEP_RATE * ms)
++        return false;
++
++    if (dy * 1000UL > MAX_STEP_RATE * ms)
++        return false;
++
++    return true;
++}
++
++// ================= COMMANDS =================
++
++void processCommand(char* command) {
++
++    if (!strcmp(command, "STOP") ||
++        !strcmp(command, "DISABLE")) {
++
++        shutdownMotion();
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (running) {
++
++        fault("BUSY");
++
++        return;
++    }
++
++    if (!strcmp(command, "SET_HOME")) {
++
++        if (enabled) {
++
++            Serial.println("FAULT BUSY");
++
++            return;
++        }
++
++        position[0] = 0;
++        position[1] = 0;
++
++        expectedCount = 0;
++        loadedCount = 0;
++
++        homed = true;
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (!strcmp(command, "ENABLE")) {
++
++        if (!homed) {
++
++            Serial.println("FAULT NOT_READY");
++
++            return;
++        }
++
++        enabled = true;
++
++        digitalWrite(EN, LOW);
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (!strcmp(command, "STATUS")) {
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (!homed || !enabled) {
++
++        fault("NOT_READY");
++
++        return;
++    }
++
++    char* cmd = strtok(command, " \t");
++
++    if (!cmd)
++        return;
++
++    if (!strcmp(cmd, "BEGIN")) {
++
++        long count;
++
++        if (!parseNumber(strtok(NULL, " \t"), count) ||
++            strtok(NULL, " \t") ||
++            count < 1 || count > MAX_SEGMENTS) {
++
++            fault("BAD_COUNT");
++
++            return;
++        }
++
++        expectedCount = count;
++        loadedCount = 0;
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (!strcmp(cmd, "SEG")) {
++
++        long x, y, ms;
++
++        if (!parseNumber(strtok(NULL, " \t"), x) ||
++            !parseNumber(strtok(NULL, " \t"), y) ||
++            !parseNumber(strtok(NULL, " \t"), ms) ||
++            strtok(NULL, " \t") ||
++            expectedCount == 0 ||
++            loadedCount >= expectedCount ||
++            !validSegment(x, y, ms)) {
++
++            fault("BAD_SEGMENT");
++
++            return;
++        }
++
++        segments[loadedCount].x = x;
++        segments[loadedCount].y = y;
++        segments[loadedCount].ms = ms;
++
++        loadedCount++;
++
++        Serial.println("ACK");
++
++        return;
++    }
++
++    if (!strcmp(cmd, "RUN")) {
++
++        if (strtok(NULL, " \t") ||
++            expectedCount == 0 ||
++            loadedCount != expectedCount) {
++
++            fault("INCOMPLETE_BUFFER");
++
++            return;
++        }
++
++        ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
++
++            activeIndex = 0;
++
++            donePending = false;
++
++            loadSegment(0);
++
++            TCNT1 = 0;
++
++            TIFR1 = _BV(OCF1A);
++
++            running = true;
++
++            TIMSK1 |= _BV(OCIE1A);
++        }
++
++        return;
++    }
++
++    fault("UNKNOWN");
++}
++
++// ================= SETUP =================
++
++void setup() {
++
++    digitalWrite(EN, HIGH);
++    pinMode(EN, OUTPUT);
++
++    for (byte i = 0; i < 2; i++) {
++
++        pinMode(STEP[i], OUTPUT);
++        pinMode(DIR[i], OUTPUT);
++
++        digitalWrite(STEP[i], LOW);
++    }
++
++    setupTimer();
++
++    Serial.begin(115200);
++
++    Serial.println("READY");
++}
++
++// ================= MAIN LOOP =================
++
++void loop() {
++
++    bool finished = false;
++
++    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
++
++        if (donePending) {
++
++            donePending = false;
++
++            finished = true;
++        }
++    }
++
++    if (finished) {
++
++        Segment &last = segments[loadedCount - 1];
++
++        if (position[0] != last.x ||
++            position[1] != last.y) {
++
++            fault("POSITION");
++
++        } else {
++
++            expectedCount = 0;
++            loadedCount = 0;
++
++            Serial.println("DONE");
++        }
++    }
++
++    if (Serial.available()) {
++
++        char c = Serial.read();
++
++        if (c == '\r')
++            return;
++
++        if (c == '\n') {
++
++            if (overflow) {
++
++                fault("BUFFER");
++
++            } else if (bufferIndex > 0) {
++
++                buffer[bufferIndex] = '\0';
++
++                processCommand(buffer);
++            }
++
++            bufferIndex = 0;
++            overflow = false;
++
++        } else if (bufferIndex < sizeof(buffer) - 1) {
++
++            buffer[bufferIndex++] = c;
++
++        } else {
++
++            overflow = true;
++        }
++    }
++}
+diff --git acurrent/src/scara_hardware_bridge/package.xml bcurrent/src/scara_hardware_bridge/package.xml
+new file mode 100644
+index 0000000..0bd1405
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/package.xml
+@@ -0,0 +1,2 @@
++<?xml version="1.0"?>
++<package format="3"><name>scara_hardware_bridge</name><version>0.2.0</version><description>ROS-native Robot1 Arduino bridge.</description><maintainer email="maintainer@example.com">planar-test</maintainer><license>Apache-2.0</license><buildtool_depend>ament_python</buildtool_depend><exec_depend>python3-yaml</exec_depend><exec_depend>rclpy</exec_depend><exec_depend>trajectory_msgs</exec_depend><exec_depend>sensor_msgs</exec_depend><exec_depend>std_srvs</exec_depend><exec_depend>std_msgs</exec_depend><export><build_type>ament_python</build_type></export></package>
+diff --git acurrent/src/scara_hardware_bridge/resource/scara_hardware_bridge bcurrent/src/scara_hardware_bridge/resource/scara_hardware_bridge
+new file mode 100644
+index 0000000..8b13789
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/resource/scara_hardware_bridge
+@@ -0,0 +1 @@
++
+diff --git acurrent/src/scara_hardware_bridge/scara_hardware_bridge/__init__.py bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/__init__.py
+new file mode 100644
+index 0000000..165944b
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/__init__.py
+@@ -0,0 +1 @@
++from .joint_conversion import HardwareConfig, JointConverter
+diff --git acurrent/src/scara_hardware_bridge/scara_hardware_bridge/arduino_bridge_node.py bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/arduino_bridge_node.py
+new file mode 100644
+index 0000000..893b241
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/arduino_bridge_node.py
+@@ -0,0 +1,680 @@
++import math
++import json
++import re
++import queue
++import threading
++import time
++
++import rclpy
++from rclpy.node import Node
++from trajectory_msgs.msg import JointTrajectory
++from std_msgs.msg import Float64MultiArray, String
++from std_srvs.srv import Trigger
++
++
++class ArduinoBridgeNode(Node):
++
++    STEPS_DEG = 3200.0 / 360.0
++    MAX_STEP_RATE = 300
++
++    def __init__(self):
++        super().__init__('arduino_bridge_node')
++
++        self.declare_parameter(
++            'port',
++            '/dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_24238313635351910130-if00'
++        )
++
++        self.declare_parameter('baud', 115200)
++        self.declare_parameter('hardware_enabled', False)
++        self.declare_parameter('detailed_logging', False)
++
++        self.serial = None
++        self.rx = bytearray()
++        self.home = False
++        self.enabled = False
++        self.busy = False
++        self.link_fault = False
++
++        self.position = (0, 0)
++
++        self.lock = threading.Lock()
++        self.jobs = queue.Queue()
++        self.cancel = threading.Event()
++        self.shutdown_event = threading.Event()
++
++        if self.get_parameter('hardware_enabled').value:
++            import serial
++
++            self.serial = serial.Serial(
++                self.get_parameter('port').value,
++                self.get_parameter('baud').value,
++                timeout=0.05,
++                write_timeout=0.5
++            )
++
++            time.sleep(2)
++            self.serial.reset_input_buffer()
++
++        self.create_subscription(
++            JointTrajectory,
++            '/robot1/trajectory',
++            self.trajectory_cb,
++            10
++        )
++
++        self.create_subscription(
++            Float64MultiArray,
++            '/robot1/manual_angle',
++            self.manual_cb,
++            10
++        )
++
++        for name in ('set_home', 'enable', 'disable', 'stop'):
++            self.create_service(
++                Trigger,
++                '/arduino/' + name,
++                self.service_callback(name)
++            )
++
++        self.worker = threading.Thread(
++            target=self.worker_loop,
++            daemon=True
++        )
++
++        self.execution_status = ("", "IDLE", "")
++        self.start_event = threading.Event()
++
++        self.status_pub = self.create_publisher(
++            String, '/robot1/execution_status', 10
++        )
++
++        self.create_subscription(
++            JointTrajectory,
++            '/robot1/prepare_trajectory',
++            self.prepare_cb, 10
++        )
++
++        self.create_subscription(
++            String,
++            '/robot1/start_trajectory',
++            self.start_cb, 10
++        )
++
++        self.create_timer(0.05, self.publish_status)
++
++        self.worker.start()
++
++        mode = 'HARDWARE' if self.serial else 'DRY RUN'
++        self.get_logger().info(f'Bridge ready: {mode}')
++
++    # ================= ANGLE CONVERSION =================
++
++    def publish_status(self):
++        token, state, detail = self.execution_status
++        self.status_pub.publish(String(data=json.dumps({
++            "id": token,
++            "state": state,
++            "detail": detail
++        })))
++
++    def set_status(self, token, state, detail=""):
++        if token:
++            self.execution_status = (token, state, detail)
++            self.get_logger().info(
++                f'Execution {token[:8]}: {state} {detail}'
++            )
++
++    def prepare_cb(self, msg):
++        token = msg.header.frame_id
++
++        if not re.fullmatch(r"[0-9a-f]{32}", token):
++            self.get_logger().error("Invalid execution ID")
++            return
++
++        self.trajectory_cb(msg, token=token)
++
++    def start_cb(self, msg):
++        with self.lock:
++            token, state, _ = self.execution_status
++
++            if (
++                self.busy
++                and not self.cancel.is_set()
++                and state == "READY"
++                and msg.data == token
++            ):
++                self.start_event.set()
++
++    def to_steps(self, angle):
++        value = angle * self.STEPS_DEG
++
++        return int(math.copysign(
++            math.floor(abs(value) + 0.5),
++            value
++        ))
++
++    def validate(self, j2, j3, duration):
++        if not all(math.isfinite(x)
++                   for x in (j2, j3, duration)):
++            raise ValueError('Nonfinite value')
++
++        if not -235 <= j2 <= 55:
++            raise ValueError('J2 outside hardware limits')
++
++        if not -155 <= j3 <= 155:
++            raise ValueError('J3 outside hardware limits')
++
++        if not 0 < duration <= 60:
++            raise ValueError('Invalid duration')
++
++    def validate_speed(self, start, target, duration):
++        distance = max(
++            abs(target[0] - start[0]),
++            abs(target[1] - start[1])
++        )
++
++        if distance / duration > self.MAX_STEP_RATE:
++            raise ValueError('Maximum step rate exceeded')
++
++    # ================= SERIAL =================
++
++    def read_line(self, deadline, interruptible):
++        while time.monotonic() < deadline:
++
++            if interruptible and (
++                self.cancel.is_set() or
++                self.shutdown_event.is_set()
++            ):
++                raise InterruptedError('Motion cancelled')
++
++            if b'\n' in self.rx:
++                line, _, rest = self.rx.partition(b'\n')
++                self.rx = bytearray(rest)
++                return line.decode(errors='replace').strip()
++
++            data = self.serial.read(
++                min(64, max(1, self.serial.in_waiting))
++            )
++
++            if data:
++                self.rx.extend(data)
++
++            if len(self.rx) > 256:
++                raise RuntimeError('Serial buffer overflow')
++
++        raise TimeoutError('Arduino response timeout')
++
++    def send(self, command, duration=None):
++        detailed = self.get_parameter(
++            'detailed_logging'
++        ).value
++
++        if detailed:
++            self.get_logger().info(f'TX {command}')
++
++        # Simulated execution without physical communication
++        if self.serial is None:
++            if duration is not None:
++                if self.cancel.wait(duration):
++                    raise InterruptedError('Motion cancelled')
++
++            return
++
++        self.serial.write((command + '\n').encode())
++
++        expected = 'DONE' if duration is not None else 'ACK'
++
++        deadline = time.monotonic() + (
++            duration + 5 if duration is not None else 2
++        )
++
++        while True:
++            reply = self.read_line(
++                deadline,
++                interruptible=duration is not None
++            )
++
++            if detailed:
++                self.get_logger().info(f'RX {reply}')
++
++            if reply == expected:
++                return
++
++            if reply == 'READY':
++                self.link_fault = True
++                raise RuntimeError('Arduino reset detected')
++
++            # DONE may already be in transit when STOP is sent
++            if command in ('STOP', 'DISABLE'):
++                if reply == 'DONE' or reply.startswith('FAULT'):
++                    continue
++
++            raise RuntimeError(reply or 'Unexpected reply')
++
++    # ================= SERVICES =================
++
++    def service_callback(self, name):
++
++        def callback(request, response):
++
++            urgent = name in ('stop', 'disable')
++
++            with self.lock:
++                if self.busy and not urgent:
++                    response.success = False
++                    response.message = 'Bridge busy'
++                    return response
++
++                if not urgent:
++                    self.busy = True
++                else:
++                    self.cancel.set()
++
++                job = {
++                    'type': 'control',
++                    'name': name,
++                    'event': threading.Event(),
++                    'cancelled': threading.Event(),
++                    'success': False,
++                    'message': ''
++                }
++
++                self.jobs.put(job)
++
++            if not job['event'].wait(6):
++                job['cancelled'].set()
++                self.cancel.set()
++
++                with self.lock:
++                    self.link_fault = True
++                    self.home = False
++                    self.enabled = False
++
++                response.success = False
++                response.message = 'Control timeout; restart required'
++                return response
++
++            response.success = job['success']
++            response.message = job['message']
++
++            return response
++
++        return callback
++
++    def execute_control(self, job):
++        name = job['name']
++
++        try:
++            if job['cancelled'].is_set():
++                raise RuntimeError('Control request expired')
++
++            if self.link_fault and name not in ('stop', 'disable'):
++                raise RuntimeError('Restart bridge required')
++
++            if name == 'set_home':
++                if self.enabled:
++                    raise ValueError('Disable motors before SET_HOME')
++
++                self.send('SET_HOME')
++                self.position = (0, 0)
++                self.home = True
++
++            elif name == 'enable':
++                if not self.home:
++                    raise ValueError('SET_HOME required')
++
++                self.send('ENABLE')
++                self.enabled = True
++
++            elif name in ('stop', 'disable'):
++                self.send(name.upper())
++                self.enabled = False
++                self.home = False
++
++            if job['cancelled'].is_set():
++                raise RuntimeError('Control request expired')
++
++            job['success'] = True
++            job['message'] = name + ' completed'
++
++        except Exception as e:
++            job['message'] = str(e)
++
++            if not isinstance(e, ValueError):
++                self.home = False
++                self.enabled = False
++                self.link_fault = True
++
++                try:
++                    self.send('STOP')
++                except Exception:
++                    pass
++
++        finally:
++            with self.lock:
++                self.busy = False
++
++                if not self.link_fault:
++                    self.cancel.clear()
++
++            job['event'].set()
++
++    # ================= TRAJECTORY =================
++
++    def submit(self, rows, initial=None, token=None):
++        with self.lock:
++            if self.busy or self.cancel.is_set():
++                raise ValueError('Bridge busy')
++
++            if self.link_fault:
++                raise ValueError('Restart bridge required')
++
++            if not self.home or not self.enabled:
++                raise ValueError('SET_HOME and ENABLE required')
++
++            current = self.position
++
++            if initial is not None:
++                start = tuple(self.to_steps(a) for a in initial)
++
++                if max(
++                    abs(start[0] - current[0]),
++                    abs(start[1] - current[1])
++                ) > 1:
++                    raise ValueError('Start position mismatch')
++
++            if len(rows) > 128:
++                raise ValueError('Trajectory exceeds 128 segments')
++
++            # Validate ALL segments before sending anything
++            for j2, j3, duration in rows:
++                self.validate(j2, j3, duration)
++
++                target = (
++                    self.to_steps(j2),
++                    self.to_steps(j3)
++                )
++
++                self.validate_speed(current, target, duration)
++                current = target
++
++            if not rows:
++                if token:
++                    raise ValueError('No motion required')
++                self.get_logger().info('No motion required')
++                return
++
++            self.busy = True
++
++            if token:
++                self.start_event.clear()
++                self.set_status(token, "PREPARING")
++
++            self.jobs.put({
++                'type': 'motion',
++                'rows': rows,
++                'token': token
++            })
++
++    def manual_cb(self, msg):
++        try:
++            if len(msg.data) != 3:
++                raise ValueError('Expected J2, J3, duration')
++
++            j2, j3, duration = map(float, msg.data)
++
++            self.validate(j2, j3, duration)
++
++            duration = round(duration * 1000) / 1000
++
++            self.submit([(j2, j3, duration)])
++
++        except Exception as e:
++            self.get_logger().error(f'Manual rejected: {e}')
++
++    def trajectory_cb(self, msg, token=None):
++        try:
++            names = list(msg.joint_names)
++
++            if len(names) != 2 or set(names) != {
++                'robot1_joint2',
++                'robot1_joint3'
++            }:
++                raise ValueError('Invalid joint names')
++
++            i2 = names.index('robot1_joint2')
++            i3 = names.index('robot1_joint3')
++
++            rows = []
++            initial = None
++            previous_ns = 0
++            previous_ms = 0
++
++            if not msg.points:
++                raise ValueError('Empty trajectory')
++
++            for i, point in enumerate(msg.points):
++
++                if len(point.positions) != 2:
++                    raise ValueError('Invalid positions')
++
++                j2 = math.degrees(point.positions[i2])
++                j3 = math.degrees(point.positions[i3])
++
++                if not all(math.isfinite(a) for a in (j2, j3)):
++                    raise ValueError('Invalid angle')
++
++                # Floating-point tolerance at joint boundaries
++                if not (-145.000001 <= j2 <= 145.000001 and
++                        -155.000001 <= j3 <= 155.000001):
++                    raise ValueError('Model joint limits exceeded')
++
++                j2 = min(145.0, max(-145.0, j2)) - 90.0
++                j3 = min(155.0, max(-155.0, j3))
++
++                sec = point.time_from_start.sec
++                ns = point.time_from_start.nanosec
++
++                if sec < 0 or not 0 <= ns < 1000000000:
++                    raise ValueError('Invalid timestamp')
++
++                timestamp_ns = sec * 1000000000 + ns
++
++                # Initial position, not a movement command
++                if i == 0 and timestamp_ns == 0:
++                    initial = (j2, j3)
++                    continue
++
++                if timestamp_ns <= previous_ns:
++                    raise ValueError('Non-increasing timestamp')
++
++                timestamp_ms = (timestamp_ns + 500000) // 1000000
++
++                duration_ms = timestamp_ms - previous_ms
++
++                if duration_ms <= 0:
++                    raise ValueError('Segment shorter than 1 ms')
++
++                rows.append((
++                    j2,
++                    j3,
++                    duration_ms / 1000
++                ))
++
++                previous_ns = timestamp_ns
++                previous_ms = timestamp_ms
++
++            if token and initial is None:
++                raise ValueError('Initial position required')
++
++            self.submit(rows, initial, token)
++
++        except Exception as e:
++            self.get_logger().error(f'Trajectory rejected: {e}')
++
++            if token:
++                self.status_pub.publish(String(data=json.dumps({
++                    "id": token,
++                    "state": "REJECTED",
++                    "detail": str(e)
++                })))
++
++    # ================= MOTION WORKER =================
++
++    def execute_motion(self, rows, token=None):
++
++        total = sum(row[2] for row in rows)
++        target = rows[-1]
++
++        self.get_logger().info(
++            f'Buffered trajectory: {len(rows)} segments | '
++            f'Target J2={target[0]:.3f}, '
++            f'J3={target[1]:.3f} | '
++            f'Expected={total:.3f}s'
++        )
++
++        try:
++            if len(rows) > 128:
++                raise ValueError('Trajectory exceeds 128 segments')
++
++            preload_start = time.monotonic()
++
++            self.send(f'BEGIN {len(rows)}')
++
++            for j2, j3, duration in rows:
++
++                if self.cancel.is_set():
++                    raise InterruptedError('Motion cancelled')
++
++                x = self.to_steps(j2)
++                y = self.to_steps(j3)
++                ms = round(duration * 1000)
++
++                command = f'SEG {x} {y} {ms}'
++
++                self.send(command)
++
++            preload_time = time.monotonic() - preload_start
++
++            self.get_logger().info(
++                f'BUFFER READY | Load time={preload_time:.3f}s'
++            )
++
++            if self.cancel.is_set():
++                raise InterruptedError('Motion cancelled')
++
++            if token:
++                self.set_status(token, "READY")
++
++                deadline = time.monotonic() + 20.0
++
++                while not self.start_event.wait(0.02):
++
++                    if (
++                        self.cancel.is_set()
++                        or self.shutdown_event.is_set()
++                    ):
++                        raise InterruptedError('Motion cancelled')
++
++                    if time.monotonic() >= deadline:
++                        raise TimeoutError('START timeout')
++
++                if self.cancel.is_set():
++                    raise InterruptedError('Motion cancelled')
++
++                self.set_status(token, "RUNNING")
++
++            started = time.monotonic()
++
++            self.send('RUN', total)
++
++            self.position = (
++                self.to_steps(target[0]),
++                self.to_steps(target[1])
++            )
++
++            elapsed = time.monotonic() - started
++
++            self.set_status(token, "DONE", f"{elapsed:.3f}s")
++
++            self.get_logger().info(
++                f'DONE | Expected={total:.3f}s | '
++                f'Actual={elapsed:.3f}s | '
++                f'Error={elapsed-total:.3f}s'
++            )
++
++        except Exception as e:
++
++            self.home = False
++            self.enabled = False
++
++            if not isinstance(e, InterruptedError):
++                self.link_fault = True
++
++            try:
++                self.send('STOP')
++            except Exception:
++                self.link_fault = True
++
++            self.set_status(token, "FAILED", str(e))
++
++            self.get_logger().error(f'Motion failed: {e}')
++
++        finally:
++            with self.lock:
++                self.busy = False
++
++    def worker_loop(self):
++        try:
++            while not self.shutdown_event.is_set():
++                try:
++                    job = self.jobs.get(timeout=0.1)
++                except queue.Empty:
++                    continue
++
++                try:
++                    if job['type'] == 'motion':
++                        self.execute_motion(
++                            job['rows'], job.get('token')
++                        )
++                    else:
++                        self.execute_control(job)
++                finally:
++                    self.jobs.task_done()
++
++        finally:
++            if self.serial:
++                try:
++                    self.send('STOP')
++                except Exception:
++                    pass
++
++                self.serial.close()
++
++    def destroy_node(self):
++        self.cancel.set()
++        self.shutdown_event.set()
++        self.worker.join(timeout=7)
++
++        return super().destroy_node()
++
++
++def main(args=None):
++    rclpy.init(args=args)
++
++    node = ArduinoBridgeNode()
++
++    try:
++        rclpy.spin(node)
++    except KeyboardInterrupt:
++        pass
++    finally:
++        node.destroy_node()
++
++        if rclpy.ok():
++            rclpy.shutdown()
++
++
++if __name__ == '__main__':
++    main()
+diff --git acurrent/src/scara_hardware_bridge/scara_hardware_bridge/dry_run.py bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/dry_run.py
+new file mode 100644
+index 0000000..ff80dfb
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/dry_run.py
+@@ -0,0 +1,11 @@
++import argparse,json
++from pathlib import Path
++from .joint_conversion import HardwareConfig,JointConverter
++from .trajectory_bridge import convert_trajectory
++def main():
++ p=argparse.ArgumentParser();p.add_argument('--config',default=str(Path(__file__).parents[1]/'config/hardware.yaml'));p.add_argument('--robot',choices=['robot1','robot2'],default='robot1');p.add_argument('--j2',type=float);p.add_argument('--j3',type=float);p.add_argument('--trajectory-json');a=p.parse_args();c=HardwareConfig.load(a.config);conv=JointConverter(c,a.robot)
++ if a.trajectory_json:r=convert_trajectory(json.loads(Path(a.trajectory_json).read_text()),conv)
++ else:
++  if a.j2 is None or a.j3 is None:p.error('--j2 and --j3 are required unless --trajectory-json is used')
++  x=conv.target(a.j2,a.j3);r={'robot':a.robot,'target':x,'legacy_degree_commands':[f"X{a.j2-90:.6f}",f"Y{a.j3:.6f}"],'synchronized_segment':f"SEG 1 {x['absolute_steps']['j2']} {x['absolute_steps']['j3']}",'axis_order':'firmware X=J2, Y=J3','protocol_warning':'legacy firmware accepts relative degrees only; synchronized firmware uses absolute steps'}
++ print(json.dumps(r,indent=2));return 0
+diff --git acurrent/src/scara_hardware_bridge/scara_hardware_bridge/joint_conversion.py bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/joint_conversion.py
+new file mode 100644
+index 0000000..a209192
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/joint_conversion.py
+@@ -0,0 +1,24 @@
++from dataclasses import dataclass
++import yaml
++@dataclass
++class JointSetting: direction_sign:int=1; calibration_offset_deg:float=0.0
++@dataclass
++class HardwareConfig:
++ steps_per_revolution:int=200; microsteps:int=1; gearbox_ratio:float=16.; joints:dict=None; robots:dict=None
++ @classmethod
++ def load(cls,path):
++  with open(path) as f:d=yaml.safe_load(f)
++  m=d.get('motor',{});base=m.get('joints',{});j={k:JointSetting(int(v.get('direction_sign',1)),float(v.get('calibration_offset_deg',0))) for k,v in base.items()}; robots={}
++  for arm,vals in d.get('robots',{}).items(): robots[arm]={k:JointSetting(int(v.get('direction_sign',j.get(k,JointSetting()).direction_sign)),float(v.get('calibration_offset_deg',j.get(k,JointSetting()).calibration_offset_deg))) for k,v in vals.items()}
++  return cls(int(m.get('steps_per_revolution',200)),int(m.get('microsteps',1)),float(m.get('gearbox_ratio',16)),j,robots)
++class JointConverter:
++ HOME_DEG={'j2':90.,'j3':0.}
++ def __init__(self,config,robot,current_steps=None):self.cfg=config;self.robot=robot;self.current_steps=dict(current_steps or {'j2':0,'j3':0})
++ def _setting(self,j):return self.cfg.robots.get(self.robot,{}).get(j,self.cfg.joints.get(j,JointSetting()))
++ def model_to_hardware_deg(self,j,model_deg):
++  if j not in self.HOME_DEG:raise ValueError('only planar J2 and J3 are supported')
++  s=self._setting(j);return s.direction_sign*(float(model_deg)-self.HOME_DEG[j])+s.calibration_offset_deg
++ def steps(self,j,model_deg):return int(round(self.model_to_hardware_deg(j,model_deg)*self.cfg.steps_per_revolution*self.cfg.microsteps*self.cfg.gearbox_ratio/360.))
++ def target(self,j2_deg,j3_deg):
++  absolute={'j2':self.steps('j2',j2_deg),'j3':self.steps('j3',j3_deg)};relative={j:absolute[j]-self.current_steps.get(j,0) for j in absolute};self.current_steps.update(absolute)
++  return {'model_deg':{'j2':float(j2_deg),'j3':float(j3_deg)},'hardware_deg':{j:self.model_to_hardware_deg(j,x) for j,x in (('j2',j2_deg),('j3',j3_deg))},'absolute_steps':absolute,'relative_steps':relative}
+diff --git acurrent/src/scara_hardware_bridge/scara_hardware_bridge/trajectory_bridge.py bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/trajectory_bridge.py
+new file mode 100644
+index 0000000..c34e04f
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/scara_hardware_bridge/trajectory_bridge.py
+@@ -0,0 +1,16 @@
++import math,hashlib,json
++_seen=set()
++def trajectory_id(t):return hashlib.sha256(json.dumps(t,sort_keys=True,separators=(',',':')).encode()).hexdigest()
++def convert_trajectory(t,converter):
++ if t.get('robot') not in (None,'robot1'):raise ValueError('hardware bridge accepts Robot1 only')
++ tid=trajectory_id(t)
++ if tid in _seen:raise ValueError('duplicate trajectory rejected')
++ names=list(t.get('joint_names',[]));short={n.rsplit('_',1)[-1] for n in names};j1=next((i for i,n in enumerate(names) if n.endswith('_joint1') or n=='j1'),None)
++ if j1 is not None and any(abs(float(p['positions'][j1]))>1e-5 for p in t.get('points',[])):raise ValueError('nonzero J1 motion rejected')
++ if short not in ({'joint1','joint2','joint3'},{'joint2','joint3'},{'j1','j2','j3'},{'j2','j3'}):raise ValueError('unexpected non-planar joint rejected')
++ def key(j):return next(n for n in names if n.endswith('_'+('joint2' if j=='j2' else 'joint3')) or n==j)
++ out=[];prev=0.;old={'j2':90.,'j3':0.}
++ for p in t.get('points',[]):
++  vals={j:math.degrees(float(p['positions'][names.index(key(j))])) for j in ('j2','j3')};c=converter.target(vals['j2'],vals['j3']);tm=float(p.get('time_s',0));dt=tm-prev;out.append({'time_s':tm,'delta_time_s':dt,'conversion':c,'relative_angle_deg':{j:vals[j]-old[j] for j in ('j2','j3')},'legacy_degree_commands':[f"X{vals['j2']-old['j2']:.6f}",f"Y{vals['j3']-old['j3']:.6f}"]});old=vals;prev=tm
++ _seen.add(tid)
++ return {'trajectory_id':tid,'robot':'robot1','joint_names':['j2','j3'],'points':out,'synchronized_commands':[f"SEG {max(1,int(round(p['delta_time_s']*1000)))} {p['conversion']['absolute_steps']['j2']} {p['conversion']['absolute_steps']['j3']}" for p in out if p['delta_time_s']>0],'axis_order':'firmware X=J2, Y=J3','protocol_warning':'legacy firmware accepts relative degrees only; synchronized firmware uses absolute steps'}
+diff --git acurrent/src/scara_hardware_bridge/setup.cfg bcurrent/src/scara_hardware_bridge/setup.cfg
+new file mode 100644
+index 0000000..49f7248
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/setup.cfg
+@@ -0,0 +1,4 @@
++[develop]
++script_dir=$base/lib/scara_hardware_bridge
++[install]
++install_scripts=$base/lib/scara_hardware_bridge
+diff --git acurrent/src/scara_hardware_bridge/setup.py bcurrent/src/scara_hardware_bridge/setup.py
+new file mode 100644
+index 0000000..52c66d7
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/setup.py
+@@ -0,0 +1,3 @@
++from setuptools import setup
++# The synchronized sketch is installed as documentation; it is never flashed automatically.
++setup(name='scara_hardware_bridge',version='0.2.0',packages=['scara_hardware_bridge'],data_files=[('share/ament_index/resource_index/packages',['resource/scara_hardware_bridge']),('share/scara_hardware_bridge',['package.xml']),('share/scara_hardware_bridge/config',['config/hardware.yaml']),('share/scara_hardware_bridge/firmware',['firmware/README.md','firmware/scara_angle_controller/scara_angle_controller.ino'])],install_requires=['setuptools','pyyaml'],zip_safe=True,entry_points={'console_scripts':['arduino_bridge_node=scara_hardware_bridge.arduino_bridge_node:main','scara_dry_run=scara_hardware_bridge.dry_run:main']})
+diff --git acurrent/src/scara_hardware_bridge/test/test_conversion.py bcurrent/src/scara_hardware_bridge/test/test_conversion.py
+new file mode 100644
+index 0000000..af2cf0e
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/test/test_conversion.py
+@@ -0,0 +1,5 @@
++from scara_hardware_bridge.joint_conversion import HardwareConfig,JointConverter
++def test_home_zero():
++ c=HardwareConfig(joints={},robots={});assert JointConverter(c,'robot1').target(90,0)['absolute_steps']=={'j2':0,'j3':0}
++def test_relative():
++ c=HardwareConfig(joints={},robots={});x=JointConverter(c,'robot1');assert x.target(91,0)['relative_steps']['j2']==9;assert x.target(90,0)['relative_steps']['j2']==-9
+diff --git acurrent/src/scara_hardware_bridge/test/test_execution.py bcurrent/src/scara_hardware_bridge/test/test_execution.py
+new file mode 100644
+index 0000000..bd22c8d
+--- /dev/null
++++ bcurrent/src/scara_hardware_bridge/test/test_execution.py
+@@ -0,0 +1,52 @@
++"""Exercise the real bridge state machine with an in-memory transport."""
++import queue
++import threading
++from types import SimpleNamespace
++import pytest
++from scara_hardware_bridge.arduino_bridge_node import ArduinoBridgeNode as Bridge
++
++class Harness:
++    to_steps = Bridge.to_steps
++    validate = Bridge.validate
++    validate_speed = Bridge.validate_speed
++    submit = Bridge.submit
++    execute_motion = Bridge.execute_motion
++    start_cb = Bridge.start_cb
++    STEPS_DEG = Bridge.STEPS_DEG
++    MAX_STEP_RATE = Bridge.MAX_STEP_RATE
++    def __init__(self):
++        self.lock=threading.Lock(); self.cancel=threading.Event(); self.start_event=threading.Event(); self.shutdown_event=threading.Event()
++        self.busy=False; self.home=True; self.enabled=True; self.link_fault=False; self.position=(0,0); self.jobs=queue.Queue(); self.commands=[]; self.states=[]
++    def get_logger(self): return SimpleNamespace(info=lambda *a:None,error=lambda *a:None)
++    def set_status(self,token,state,detail=''):
++        self.execution_status=(token,state,detail); self.states.append(state)
++        if state=='READY': self.start_cb(SimpleNamespace(data=token))
++    def send(self,cmd,duration=None): self.commands.append(cmd)
++
++def test_prepare_start_done_and_overlap():
++    b=Harness(); b.submit([(-1,1,1)],initial=(0,0),token='a'*32)
++    with pytest.raises(ValueError,match='busy'): b.submit([(-1,1,1)])
++    job=b.jobs.get(); b.execute_motion(job['rows'],job['token'])
++    assert b.commands==['BEGIN 1','SEG -9 9 1000','RUN']
++    assert b.states==['PREPARING','READY','RUNNING','DONE']
++    assert not b.busy and b.position==(-9,9)
++
++@pytest.mark.parametrize('rows',[[(-236,0,1)],[(-1,0,0)],[(-100,0,.001)],[(-1,0,1)]*129])
++def test_reject_before_upload(rows):
++    b=Harness()
++    with pytest.raises(ValueError):b.submit(rows)
++    assert not b.commands and not b.busy
++
++@pytest.mark.parametrize('failure',[InterruptedError('cancel'),TimeoutError('timeout'),RuntimeError('FAULT')])
++def test_failure_invalidates_home_and_stops(failure):
++    b=Harness();b.busy=True
++    def send(cmd,duration=None):
++        b.commands.append(cmd)
++        if cmd!='STOP':raise failure
++    b.send=send;b.execute_motion([(-1,1,1)],'b'*32)
++    assert b.commands[-1]=='STOP' and not b.home and not b.enabled and not b.busy
++    assert b.states[-1]=='FAILED'
++
++def test_stale_start_ignored():
++    b=Harness();b.busy=True;b.execution_status=('a'*32,'READY','')
++    b.start_cb(SimpleNamespace(data='b'*32));assert not b.start_event.is_set()

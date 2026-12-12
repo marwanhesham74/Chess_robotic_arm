@@ -1,6 +1,6 @@
-# Modified baseline files
+# Modified/deleted baseline files
 
-Exact line changes are in component patches. Review each with package dependencies and keep full-stack behavior outside planar launch.
+Merge with the Jazzy stack; use component patches for exact changes and FILE_MAPPING for purpose/dependencies. Do not replace full chess orchestration with planar execution.
 
 - src/chess_workcell_description/config/workcell_bench_preview.yaml
 - src/dual_chess_description/urdf/arm/scara_v2.macro.xacro
