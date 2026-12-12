@@ -1,0 +1,37 @@
+diff --git abaseline/src/dual_chess_description/urdf/arm/scara_v2.macro.xacro bcurrent/src/dual_chess_description/urdf/arm/scara_v2.macro.xacro
+index 4a7b811..ab59660 100644
+--- abaseline/src/dual_chess_description/urdf/arm/scara_v2.macro.xacro
++++ bcurrent/src/dual_chess_description/urdf/arm/scara_v2.macro.xacro
+@@ -91,7 +91,7 @@
+     <axis xyz="0 0 1" />
+     <!-- Mechanical zero is the CAD straight-forward reference.  Positive is
+          counter-clockwise in this parent-link frame; home is configured separately. -->
+-    <limit lower="-1.5707963267948966" upper="1.5707963267948966" effort="10" velocity="1.0" />
++    <limit lower="-2.530727415391778" upper="2.530727415391778" effort="10" velocity="1.0" />
+   </joint>
+ 
+ <link name="${prefix}link3">
+@@ -118,12 +118,12 @@
+   </link>
+ 
+ <joint name="${prefix}joint3" type="revolute">
+-    <origin xyz="0 -0.16 0.04065" rpy="3.1416 0 -2.8496" />
++    <origin xyz="0 -0.16 0.04065" rpy="3.1416 0 -3.141592653589793" />
+     <parent link="${prefix}link2" />
+     <child link="${prefix}link3" />
+     <axis xyz="0 0 1" />
+     <!-- J3 is relative to link2, never to world. -->
+-    <limit lower="-1.5707963267948966" upper="1.5707963267948966" effort="10" velocity="1.0" />
++    <limit lower="-2.705260340591211" upper="2.705260340591211" effort="10" velocity="1.0" />
+   </joint>
+ 
+ <link name="${prefix}link4">
+@@ -188,7 +188,7 @@
+ <joint name="${prefix}tool0_joint" type="fixed"><parent link="${prefix}link5"/><child link="${prefix}tool0"/><origin xyz="${geometry['tool']['position'][0]} ${geometry['tool']['position'][1]} ${geometry['tool']['position'][2]}" rpy="0 0 0"/></joint>
+ </xacro:macro>
+ <xacro:macro name="scara_control_joint" params="prefix index initial">
+-<joint name="${prefix}joint${index}"><command_interface name="position"><param name="initial_value">${initial}</param></command_interface><state_interface name="position"><param name="initial_value">${initial}</param></state_interface><state_interface name="velocity"/></joint>
++<joint name="${prefix}joint${index}"><command_interface name="position"><param name="initial_value">${initial}</param></command_interface><state_interface name="position"><param name="initial_value">${initial}</param></state_interface><state_interface name="velocity"><param name="initial_value">0.0</param></state_interface></joint>
+ </xacro:macro>
+ <xacro:macro name="scara_control" params="prefix hardware">
+ <xacro:property name="home_values" value="${geometry['motion'].get('home',dict()).get(prefix[:-1], [0.09,0.0,0.0])}"/>

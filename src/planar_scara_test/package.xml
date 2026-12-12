@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>planar_scara_test</name><version>0.1.0</version>
+  <description>Independent collision-checked planar SCARA integration test tools.</description>
+  <maintainer email="maintainer@example.com">planar-test</maintainer><license>Apache-2.0</license>
+  <buildtool_depend>ament_python</buildtool_depend>
+  <exec_depend>rclpy</exec_depend><exec_depend>sensor_msgs</exec_depend><exec_depend>moveit_msgs</exec_depend>
+  <exec_depend>visualization_msgs</exec_depend><exec_depend>geometry_msgs</exec_depend><exec_depend>tf2_ros</exec_depend><exec_depend>interactive_markers</exec_depend>
+  <exec_depend>ament_index_python</exec_depend><exec_depend>dual_chess_description</exec_depend>
+  <exec_depend>dual_chess_moveit_config</exec_depend><exec_depend>chess_workcell_description</exec_depend>
+  <exec_depend>chess_motion_interface</exec_depend><exec_depend>launch</exec_depend><exec_depend>launch_ros</exec_depend>
+  <exec_depend>scara_hardware_bridge</exec_depend>
+  <export><build_type>ament_python</build_type></export>
+</package>

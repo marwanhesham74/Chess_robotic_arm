@@ -1,0 +1,15 @@
+mode: DRY_RUN
+calibration: {required_for_hardware: true, robot1_confirmed: true, physical_position: 'J2=-90deg,J3=0deg equals simulation home J2=+90deg,J3=0deg'}
+serial: {port: /dev/serial/by-id/usb-Arduino__www.arduino.cc__0043_24238313635351910130-if00, baud: 115200, timeout_s: 2.0, ack_timeout_s: 3.0}
+limits: {max_speed_deg_s: 30.0, max_acceleration_deg_s2: 60.0}
+motor:
+  steps_per_revolution: 200
+  microsteps: 1
+  gearbox_ratio: 16.0
+  enable_pin: 8
+  joints:
+    j2: {axis: X, step_pin: 2, dir_pin: 5, direction_sign: 1, calibration_offset_deg: 0.0}
+    j3: {axis: Y, step_pin: 3, dir_pin: 6, direction_sign: 1, calibration_offset_deg: 0.0}
+robots:
+  robot1: {j2: {direction_sign: 1, calibration_offset_deg: 0.0}, j3: {direction_sign: 1, calibration_offset_deg: 0.0}}
+  robot2: {j2: {direction_sign: 1, calibration_offset_deg: 0.0}, j3: {direction_sign: 1, calibration_offset_deg: 0.0}}

@@ -1,0 +1,181 @@
+diff --git abaseline/src/dual_chess_moveit_config/config/dual_chess.srdf bcurrent/src/dual_chess_moveit_config/config/dual_chess.srdf
+index 1ecce7d..dd4a3ae 100644
+--- abaseline/src/dual_chess_moveit_config/config/dual_chess.srdf
++++ bcurrent/src/dual_chess_moveit_config/config/dual_chess.srdf
+@@ -2,8 +2,12 @@
+   <group name="robot1">
+     <chain base_link="robot1_base_link" tip_link="robot1_tool0" />
+   </group>
++  <group name="robot1_planar">
++    <joint name="robot1_joint2" />
++    <joint name="robot1_joint3" />
++  </group>
+   <group_state name="home" group="robot1">
+-    <joint name="robot1_joint1" value="0.09" />
++    <joint name="robot1_joint1" value="0.0" />
+     <joint name="robot1_joint2" value="1.5707963267948966" />
+     <joint name="robot1_joint3" value="0.0" />
+   </group_state>
+@@ -15,8 +19,12 @@
+   <group name="robot2">
+     <chain base_link="robot2_base_link" tip_link="robot2_tool0" />
+   </group>
++  <group name="robot2_planar">
++    <joint name="robot2_joint2" />
++    <joint name="robot2_joint3" />
++  </group>
+   <group_state name="home" group="robot2">
+-    <joint name="robot2_joint1" value="0.09" />
++    <joint name="robot2_joint1" value="0.0" />
+     <joint name="robot2_joint2" value="1.5707963267948966" />
+     <joint name="robot2_joint3" value="0.0" />
+   </group_state>
+diff --git abaseline/src/dual_chess_moveit_config/config/joint_limits.yaml bcurrent/src/dual_chess_moveit_config/config/joint_limits.yaml
+index e0185e5..eb9b754 100644
+--- abaseline/src/dual_chess_moveit_config/config/joint_limits.yaml
++++ bcurrent/src/dual_chess_moveit_config/config/joint_limits.yaml
+@@ -8,16 +8,16 @@ joint_limits:
+     max_acceleration: 0.2
+   robot1_joint2:
+     has_position_limits: true
+-    min_position: -1.5707963267948966
+-    max_position: 1.5707963267948966
++    min_position: -2.530727415391778
++    max_position: 2.530727415391778
+     has_velocity_limits: true
+     max_velocity: 1.0
+     has_acceleration_limits: true
+     max_acceleration: 2.0
+   robot1_joint3:
+     has_position_limits: true
+-    min_position: -1.5707963267948966
+-    max_position: 1.5707963267948966
++    min_position: -2.705260340591211
++    max_position: 2.705260340591211
+     has_velocity_limits: true
+     max_velocity: 1.0
+     has_acceleration_limits: true
+@@ -29,16 +29,16 @@ joint_limits:
+     max_acceleration: 0.2
+   robot2_joint2:
+     has_position_limits: true
+-    min_position: -1.5707963267948966
+-    max_position: 1.5707963267948966
++    min_position: -2.530727415391778
++    max_position: 2.530727415391778
+     has_velocity_limits: true
+     max_velocity: 1.0
+     has_acceleration_limits: true
+     max_acceleration: 2.0
+   robot2_joint3:
+     has_position_limits: true
+-    min_position: -1.5707963267948966
+-    max_position: 1.5707963267948966
++    min_position: -2.705260340591211
++    max_position: 2.705260340591211
+     has_velocity_limits: true
+     max_velocity: 1.0
+     has_acceleration_limits: true
+diff --git abaseline/src/dual_chess_moveit_config/config/moveit.rviz bcurrent/src/dual_chess_moveit_config/config/moveit.rviz
+index 75161fd..dcb4760 100644
+--- abaseline/src/dual_chess_moveit_config/config/moveit.rviz
++++ bcurrent/src/dual_chess_moveit_config/config/moveit.rviz
+@@ -17,23 +17,74 @@ Visualization Manager:
+     Scene Robot:
+       Robot Alpha: 0.65
+     Planning Request:
+-      Planning Group: robot1
++      Planning Group: robot1_planar
+       Interactive Marker Size: 0.12
+       Query Start State: false
+       Query Goal State: true
+     Planned Path:
+       Trajectory Topic: /display_planned_path
+       Robot Alpha: 0.5
++  - Class: rviz_default_plugins/MarkerArray
++    Name: Planar debug markers
++    Enabled: true
++    Marker Topic: /planar/debug_markers
++  - Class: rviz_default_plugins/InteractiveMarkers
++    Name: Clickable chess squares
++    Enabled: true
++    Update Topic: /planar_square_picker/update
+   Views:
+     Current:
+-      Class: rviz_default_plugins/Orbit
+-      Distance: 1.5
+-      Pitch: 0.7
+-      Yaw: 0.8
+-      Focal Point:
++      Angle: 0
++      Class: rviz_default_plugins/TopDownOrtho
++      Enable Stereo Rendering:
++        Stereo Eye Separation: 0.05999999865889549
++        Stereo Focal Distance: 1
++        Swap Stereo Eyes: false
++        Value: false
++      Invert Z Axis: false
++      Name: Top View
++      Near Clip Distance: 0.009999999776482582
++      Scale: 0.9
++      Target Frame: <Fixed Frame>
++      Value: TopDownOrtho (rviz_default_plugins)
++      X: 0.0
++      Y: 0.0
++    Saved:
++      - Angle: 0
++        Class: rviz_default_plugins/TopDownOrtho
++        Enable Stereo Rendering:
++          Stereo Eye Separation: 0.05999999865889549
++          Stereo Focal Distance: 1
++          Swap Stereo Eyes: false
++          Value: false
++        Invert Z Axis: false
++        Name: Top View
++        Near Clip Distance: 0.009999999776482582
++        Scale: 0.9
++        Target Frame: <Fixed Frame>
++        Value: TopDownOrtho (rviz_default_plugins)
+         X: 0.0
+         Y: 0.0
+-        Z: 0.05
++      - Class: rviz_default_plugins/Orbit
++        Distance: 0.9
++        Enable Stereo Rendering:
++          Stereo Eye Separation: 0.05999999865889549
++          Stereo Focal Distance: 1
++          Swap Stereo Eyes: false
++          Value: false
++        Focal Point:
++          X: 0.0
++          Y: 0.0
++          Z: 0.20
++        Focal Shape Fixed Size: false
++        Focal Shape Size: 0.05
++        Invert Z Axis: false
++        Name: 3D Isometric
++        Near Clip Distance: 0.009999999776482582
++        Pitch: 0.65
++        Target Frame: <Fixed Frame>
++        Value: Orbit (rviz_default_plugins)
++        Yaw: 0.75
+ Window Geometry:
+   Width: 1400
+   Height: 900
+diff --git abaseline/src/dual_chess_moveit_config/config/ros2_controllers.yaml bcurrent/src/dual_chess_moveit_config/config/ros2_controllers.yaml
+index 343dae8..b3bab48 100644
+--- abaseline/src/dual_chess_moveit_config/config/ros2_controllers.yaml
++++ bcurrent/src/dual_chess_moveit_config/config/ros2_controllers.yaml
+@@ -18,6 +18,7 @@ robot1_controller:
+     state_interfaces:
+     - position
+     - velocity
++    allow_partial_joints_goal: true
+ robot2_controller:
+   ros__parameters:
+     joints:
+@@ -29,3 +30,4 @@ robot2_controller:
+     state_interfaces:
+     - position
+     - velocity
++    allow_partial_joints_goal: true

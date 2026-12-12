@@ -1,0 +1,18 @@
+diff --git abaseline/src/chess_workcell_description/config/workcell_bench_preview.yaml bcurrent/src/chess_workcell_description/config/workcell_bench_preview.yaml
+index 25f416d..ebd878f 100644
+--- abaseline/src/chess_workcell_description/config/workcell_bench_preview.yaml
++++ bcurrent/src/chess_workcell_description/config/workcell_bench_preview.yaml
+@@ -82,11 +82,11 @@ motion:
+   - 1.0
+   home:
+     robot1:
+-    - 0.09
++    - 0.0
+     - 1.5707963267948966
+     - 0.0
+     robot2:
+-    - 0.09
++    - 0.0
+     - 1.5707963267948966
+     - 0.0
+ capture_bins:

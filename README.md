@@ -1,131 +1,25 @@
-# Chess Robotic Arm
+# Dual SCARA Chess Control
 
-## Project Idea
+ROS 2 Humble source workspace for measured bench visualization, planar numerical IK, MoveIt planning, Robot1 Arduino execution and simulated Robot2 control. See [validation](docs/VALIDATION.md) for tested scope and remaining limitations. Exact baseline changes: [file mapping](docs/integration/FILE_MAPPING.md), [new files](docs/integration/NEW_FILES.md), [modified files](docs/integration/MODIFIED_FILES.md), and [component patches](docs/integration/patches).
 
-**Chess Robotic Arm** is an autonomous robotic chess system where **two fixed robotic arms play chess against each other on a physical chessboard**.
+Active [Arduino firmware](src/scara_hardware_bridge/firmware/scara_angle_controller/scara_angle_controller.ino). The chess_brain_handover package is included because retained chess-motion modules import it.
 
-The project connects **Computer Vision, Chess Decision-Making, Robotics, and Control** into one integrated system.
-
-The **Computer Vision** system observes the physical chessboard and provides the current game state. The **Chess Engine** uses this state to determine the next move. The **Control System** then converts the selected move into a physical robotic action and commands the appropriate robotic arm to execute it.
-
-After the move is executed, the system verifies the updated board state and continues the game.
-
-A **Dashboard** provides a central interface for monitoring the game, robotic arms, and overall system status.
-
-## Project Objective
-
-The main objective is to develop a **fully integrated autonomous chess-playing system** capable of observing a physical chessboard, making chess decisions, and physically executing those decisions using two robotic arms.
-
-The system aims to create a complete closed loop:
-
-**Observe → Decide → Control → Move → Verify → Continue**
-
-## Main System Workflow
-
-```text
-Physical Chessboard
-        ↓
-   Computer Vision
-        ↓
-    Board State
-        ↓
-   Chess Engine
-        ↓
-   Move Decision
-        ↓
-  Control System
-        ↓
-   Robotic Arm
-        ↓
-  Physical Move
-        ↓
-    Verification
-        ↓
-  Updated Board State
-        ↺
+```mermaid
+flowchart LR
+ GUI --> IK --> MoveIt --> Bridge --> Arduino --> Motors
+ MoveIt --> Simulation
 ```
 
-## System Architecture
+Build on Ubuntu 22.04 with ROS 2 Humble, MoveIt 2, ros2_control, xacro, NumPy, SciPy and PySerial installed:
 
-The system is organized into several connected layers:
-
-```text
-┌──────────────────────────────┐
-│          Dashboard           │
-└──────────────┬───────────────┘
-               │
-┌──────────────▼───────────────┐
-│      Computer Vision         │
-│        Board State           │
-└──────────────┬───────────────┘
-               │
-┌──────────────▼───────────────┐
-│        Chess Engine          │
-│       Move Decision           │
-└──────────────┬───────────────┘
-               │
-┌──────────────▼───────────────┐
-│      Control System          │
-│    Robotic Motion & Control  │
-└──────────────┬───────────────┘
-               │
-        ┌──────┴──────┐
-        ↓             ↓
-   ┌─────────┐   ┌─────────┐
-   │  Arm 1  │   │  Arm 2  │
-   └────┬────┘   └────┬────┘
-        └──────┬──────┘
-               ↓
-      ┌─────────────────┐
-      │ Chessboard      │
-      └────────┬────────┘
-               ↓
-        Verification
-               │
-               └──────────→ Computer Vision
+```bash
+source /opt/ros/humble/setup.bash
+rosdep install --from-paths src --ignore-src -r -y
+colcon build --symlink-install
+source install/setup.bash
+ros2 launch planar_scara_test planar.launch.py
 ```
 
-The architecture forms a closed loop between the **physical chessboard, perception, decision-making, robotic control, and verification**, while the **Dashboard** provides system-level monitoring.
+Robot1 home is model (J1=0 m,J2=90°,J3=0°). Hardware home is (0°,0°). Model limits are software limits, not mechanically certified travel. Hardware remains open loop; DONE reports pulse execution, not measured position.
 
-## Two-Arm Operation
-
-The two robotic arms are **fixed around the physical chessboard** and operate as the two players.
-
-The system determines which arm should execute the current move based on the game state and turn.
-
-The overall interaction is:
-
-**Chess Engine → Control System → Appropriate Robotic Arm → Chessboard**
-
-The arms operate as part of one integrated system and share the same chessboard environment.
-
-## Dashboard
-
-A Dashboard provides a central interface for monitoring the system.
-
-It is intended to provide visibility of:
-
-* The current chess game.
-* The board state.
-* Moves being played.
-* Both robotic arms.
-* Overall system status.
-* Move execution and verification.
-
-## Project Boundaries
-
-The project focuses on the complete autonomous interaction between:
-
-**Physical Chessboard → Computer Vision → Chess Engine → Control → Two Robotic Arms → Verification → Dashboard**
-
-The project includes the integration of the major systems required to make the physical chess game work.
-
-Specific hardware choices, algorithms, performance targets, motion strategies, and implementation details will be defined later during the development of each subsystem.
-
-## Overall Concept
-
-The project can be summarized as:
-
-**Vision observes → Chess Engine decides → Control executes → Robotic Arms move → Vision verifies → Game continues.**
-
-The final goal is to demonstrate **two robotic arms autonomously playing chess against each other on a real physical chessboard**.
+Read [Jazzy integration](docs/JAZZY_INTEGRATION.md), [hardware setup](docs/HARDWARE_SETUP.md), and [architecture](docs/SYSTEM_ARCHITECTURE.md) before hardware use. Never run multiple serial owners. Physical emergency stop must be independent.
