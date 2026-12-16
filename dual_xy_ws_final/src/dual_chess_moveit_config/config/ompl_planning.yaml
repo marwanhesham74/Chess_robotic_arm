@@ -1,0 +1,33 @@
+planning_plugin: ompl_interface/OMPLPlanner
+# MoveIt 2 Humble reads the adapter chain as one string.  Jazzy accepts a
+# string array here, but Humble aborts move_group before planning starts.
+request_adapters: >-
+  default_planner_request_adapters/AddTimeOptimalParameterization
+  default_planner_request_adapters/ResolveConstraintFrames
+  default_planner_request_adapters/FixWorkspaceBounds
+  default_planner_request_adapters/FixStartStateBounds
+  default_planner_request_adapters/FixStartStateCollision
+response_adapters:
+- default_planning_response_adapters/AddTimeOptimalParameterization
+- default_planning_response_adapters/ValidateSolution
+- default_planning_response_adapters/DisplayMotionPath
+planner_configs:
+  RRTConnectkConfigDefault:
+    type: geometric::RRTConnect
+    range: 0.0
+robot1:
+  planner_configs:
+  - RRTConnectkConfigDefault
+  longest_valid_segment_fraction: 0.001
+robot2:
+  planner_configs:
+  - RRTConnectkConfigDefault
+  longest_valid_segment_fraction: 0.001
+both_arms:
+  planner_configs:
+  - RRTConnectkConfigDefault
+  longest_valid_segment_fraction: 0.001
+totg:
+  path_tolerance: 1.0e-05
+  resample_dt: 0.02
+  min_angle_change: 1.0e-05

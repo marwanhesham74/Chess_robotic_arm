@@ -1,0 +1,90 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Global Options:
+    Fixed Frame: world
+  Displays:
+  - Class: rviz_default_plugins/Grid
+    Name: Grid
+    Enabled: true
+  - Class: moveit_rviz_plugin/MotionPlanning
+    Name: MotionPlanning
+    Enabled: true
+    Robot Description: robot_description
+    Planning Scene Topic: /monitored_planning_scene
+    Scene Robot:
+      Robot Alpha: 0.65
+    Planning Request:
+      Planning Group: robot1_planar
+      Interactive Marker Size: 0.12
+      Query Start State: false
+      Query Goal State: true
+    Planned Path:
+      Trajectory Topic: /display_planned_path
+      Robot Alpha: 0.5
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Planar debug markers
+    Enabled: true
+    Marker Topic: /planar/debug_markers
+  - Class: rviz_default_plugins/InteractiveMarkers
+    Name: Clickable chess squares
+    Enabled: true
+    Update Topic: /planar_square_picker/update
+  Views:
+    Current:
+      Angle: 0
+      Class: rviz_default_plugins/TopDownOrtho
+      Enable Stereo Rendering:
+        Stereo Eye Separation: 0.05999999865889549
+        Stereo Focal Distance: 1
+        Swap Stereo Eyes: false
+        Value: false
+      Invert Z Axis: false
+      Name: Top View
+      Near Clip Distance: 0.009999999776482582
+      Scale: 0.9
+      Target Frame: <Fixed Frame>
+      Value: TopDownOrtho (rviz_default_plugins)
+      X: 0.0
+      Y: 0.0
+    Saved:
+      - Angle: 0
+        Class: rviz_default_plugins/TopDownOrtho
+        Enable Stereo Rendering:
+          Stereo Eye Separation: 0.05999999865889549
+          Stereo Focal Distance: 1
+          Swap Stereo Eyes: false
+          Value: false
+        Invert Z Axis: false
+        Name: Top View
+        Near Clip Distance: 0.009999999776482582
+        Scale: 0.9
+        Target Frame: <Fixed Frame>
+        Value: TopDownOrtho (rviz_default_plugins)
+        X: 0.0
+        Y: 0.0
+      - Class: rviz_default_plugins/Orbit
+        Distance: 0.9
+        Enable Stereo Rendering:
+          Stereo Eye Separation: 0.05999999865889549
+          Stereo Focal Distance: 1
+          Swap Stereo Eyes: false
+          Value: false
+        Focal Point:
+          X: 0.0
+          Y: 0.0
+          Z: 0.20
+        Focal Shape Fixed Size: false
+        Focal Shape Size: 0.05
+        Invert Z Axis: false
+        Name: 3D Isometric
+        Near Clip Distance: 0.009999999776482582
+        Pitch: 0.65
+        Target Frame: <Fixed Frame>
+        Value: Orbit (rviz_default_plugins)
+        Yaw: 0.75
+Window Geometry:
+  Width: 1400
+  Height: 900
