@@ -43,7 +43,7 @@ class TabletAdapter(QtCore.QObject):
             Path.home() / ".cache/inno_chess/bridge_status.json"
         )
 
-        self.workspace = Path(os.environ["INNO_WORKSPACE"]).resolve()
+        self.workspace = Path(os.environ.get("INNO_WORKSPACE", Path(__file__).resolve().parents[3])).resolve()
 
         self.status_pub = self.node.create_publisher(
             String, "/chess/tablet/status", 10
@@ -303,7 +303,7 @@ class TabletAdapter(QtCore.QObject):
         ):
             return
 
-        script = self.workspace / "bridge_supervisor.py"
+        script = self.workspace / "src/scara_hardware_bridge/scara_hardware_bridge/bridge_supervisor.py"
 
         if not script.is_file():
             raise RuntimeError("Bridge supervisor missing")
@@ -312,8 +312,8 @@ class TabletAdapter(QtCore.QObject):
         env["ROS_DOMAIN_ID"] = "42"
         env["PYTHONUNBUFFERED"] = "1"
 
-        log_dir = self.workspace / "tablet_logs"
-        log_dir.mkdir(exist_ok=True)
+        log_dir = self.workspace / "src/.workspace/tablet_logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
 
         with (log_dir / "bridge.log").open("a") as log:
 

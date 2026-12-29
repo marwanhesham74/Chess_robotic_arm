@@ -7,6 +7,6 @@ execution to process ROS chess intent through the simulation pipeline.
 objects and `mocks.py` supplies test publishers. The node requires a
 consistent workcell profile and a current joint state.
 
-See [ROS interfaces](../../docs/architecture/ros.md) and
-[simulation](../../simulation/README.md). The simulation integration exposes
+See [ROS interfaces](../docs/architecture/ros.md) and
+[simulation](../planar_scara_test/docs/simulation.md). The simulation integration exposes
 vision inputs, pending a separately validated camera publisher.

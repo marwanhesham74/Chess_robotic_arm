@@ -7,4 +7,4 @@ workcell geometry. Arm and board macros resolve meshes through this package.
 before expanding Xacro so ROS can resolve its package resources.
 
 The desktop uses mock hardware mode and the bench profile. Geometry and
-calibration are described in the [configuration guide](../../docs/calibration/README.md).
+calibration are described in the [configuration guide](../docs/calibration/README.md).

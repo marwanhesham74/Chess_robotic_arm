@@ -2,13 +2,13 @@
 
 | Controller | Sketch | Responsibility |
 | --- | --- | --- |
-| [Mega router](mega_router/) | `mega_router.ino` | Routes framed serial traffic between the laptop and two hardware UARTs |
-| [Robot 1 UNO](uno_robot1/) | `uno_robot1.ino` | Validates trajectories and generates motor pulses and gripper PWM |
-| [Robot 2 UNO](uno_robot2/) | `uno_robot2.ino` | Same controller design with Robot 2 servo pulse calibration |
+| [Mega router](mega_router) | `mega_router.ino` | Routes framed serial traffic between the laptop and two hardware UARTs |
+| [Robot 1 UNO](uno_robot1) | `uno_robot1.ino` | Validates trajectories and generates motor pulses and gripper PWM |
+| [Robot 2 UNO](uno_robot2) | `uno_robot2.ino` | Same controller design with Robot 2 servo pulse calibration |
 
 The active sketches live in this directory. The sketches under
 `src/scara_hardware_bridge/firmware/` are earlier controller implementations.
-For connections and commissioning constraints, see the [wiring reference](../docs/hardware/wiring.md).
+For connections and commissioning constraints, see the [wiring reference](wiring/wiring.md).
 
 ## Compile
 
@@ -78,5 +78,5 @@ unchanged, so drivers and servo may stay energized. A lost serial link does
 not independently stop an active buffer. These sketches do not read physical
 limit switches or implement a controller-side communication watchdog.
 Document and verify the installation's independent power isolation before
-commissioning. See the [system integration guide](../integration/) for host
+commissioning. See the [system integration guide](../src/docs/integration.md) for host
 supervision and recovery.

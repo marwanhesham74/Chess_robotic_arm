@@ -11,7 +11,7 @@ coordinates mock and physical trajectories. `vertical_ik.py` and
 `vertical_motion.py` handle constrained descent. `motion_worker.py`
 dispatches motion from Qt without blocking the GUI event loop.
 
-Use the [simulation launcher](../../simulation/README.md) for mock controllers.
+Use the [simulation launcher](docs/simulation.md) for mock controllers.
 The planner requires valid joint state, consistent geometry and MoveIt
 services. In hardware mode verify bridge status and physical HOME before
-execution. See [algorithms](../../docs/algorithms/motion.md).
+execution. See [algorithms](../docs/algorithms/motion.md).

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -eo pipefail
-source "$(dirname -- "${BASH_SOURCE[0]}")/../scripts/workspace.sh"
+source "$(dirname -- "${BASH_SOURCE[0]}")/../src/scripts/workspace.sh"
 source_workspace
 lock_session desktop
 export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-42}"

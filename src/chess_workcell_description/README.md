@@ -48,4 +48,4 @@ See `docs/14_mount_alignment.md` for transforms, checks and limits.
 
 The desktop launch uses `config/workcell_bench_preview.yaml`. The
 simulation profile is available separately. See the
-[configuration guide](../../docs/calibration/README.md) for profile selection.
+[configuration guide](../docs/calibration/README.md) for profile selection.

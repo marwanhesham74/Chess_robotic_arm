@@ -37,9 +37,9 @@ its pinned chess rules dependency on first build or uses a matching local copy.
 ```bash
 sudo apt install python3-colcon-common-extensions python3-rosdep python3-pip \
     python3-pyqt5 python3-serial python3-pytest stockfish
-./scripts/install_dependencies.sh
-./scripts/build.sh
-./scripts/system_check.sh
+./src/scripts/install_dependencies.sh
+./src/scripts/build.sh
+./src/scripts/system_check.sh
 ```
 
 ## Operation
@@ -48,19 +48,19 @@ Run the simulation and desktop commands in separate terminals. These settings
 join the mock controller graph on DDS domain 43 with local discovery.
 
 ```bash
-./simulation/launch_simulation.sh
+./src/scripts/launch_simulation.sh
 ROS_DOMAIN_ID=43 ROS_LOCALHOST_ONLY=1 ./gui/launch_gui.sh
 ```
 
-For a commissioned physical workcell, review [wiring](docs/hardware/wiring.md)
-and [startup, verification and shutdown](integration/README.md) first. The
+For a commissioned physical workcell, review [wiring](firmware/wiring/wiring.md)
+and [startup, verification and shutdown](src/docs/integration.md) first. The
 hardware workflow uses the domain-42 digital twin and the registered Mega.
 
 ```bash
-source ./integration_env.sh
-ros2 launch ./chess_game.launch.py
+source ./src/scripts/integration_env.sh
+ros2 launch planar_scara_test chess_game.launch.py
 # In a separate terminal, after physical preparation
-./integration/launch_hardware.sh
+./src/scara_hardware_bridge/scripts/launch_hardware.sh
 ```
 
 The combined launch starts its own desktop window. Opening the desktop
@@ -70,8 +70,8 @@ physical HOME verification. The pulse counters report commanded position.
 Physical E-stop and power isolation are separate from the software STOP.
 
 ```bash
-./scripts/compile_firmware.sh
-./scripts/run_tests.sh
+./src/scripts/compile_firmware.sh
+./src/scripts/run_tests.sh
 python3 -m computer_vision.board_observation /path/to/board.jpg
 python3 -m computer_vision.chess_piece_detector
 ```
@@ -80,20 +80,20 @@ python3 -m computer_vision.chess_piece_detector
 
 | Location | Responsibility |
 |---|---|
-| [src/](docs/architecture/ros.md) | Seven ROS packages, CAD, motion planning and ROS interfaces |
+| [src/](src/docs/architecture/ros.md) | Seven ROS packages, CAD, motion planning and ROS interfaces |
 | [gui/](gui/README.md) | Desktop launcher and Qt subsystem guide |
 | [computer_vision/](computer_vision/README.md) | Detector, model, Kinect adapter and vision tests |
 | [firmware/](firmware/README.md) | Three active Arduino sketches |
-| [simulation/](simulation/README.md) | Digital twin startup and diagnostics |
-| [integration/](integration/README.md) | Hardware bring-up, supervision and protocol |
-| [docs/](docs/README.md) | Engineering references, validation and release checklist |
-| scripts/ and tests/ | Setup, diagnostics and regression checks |
+| [simulation/](src/planar_scara_test/docs/simulation.md) | Digital twin startup and diagnostics |
+| [integration/](src/docs/integration.md) | Hardware bring-up, supervision and protocol |
+| [docs/](src/docs/README.md) | Engineering references, validation and release checklist |
+| src/scripts/ | Setup, build, simulation and system checks |
 
-See the [validation report](docs/validation.md) for exercised configurations
+See the [validation report](src/docs/validation.md) for exercised configurations
 and baseline failures. Camera observations currently stay within the
 standalone vision tools. Physical synchronization, recovery and motion remain
 commissioning activities. Future work includes timestamped board observations
 and reconciliation with legal game state before any execution request.
 
-Review the [publication checklist](docs/publication.md) before releasing
+Review the [publication checklist](src/docs/publication.md) before releasing
 source, CAD or model weights.

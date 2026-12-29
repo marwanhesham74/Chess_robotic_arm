@@ -16,4 +16,4 @@ and provides no shared clock or hardware stop line.
 Compile with `arduino-cli compile --fqbn arduino:avr:mega firmware/mega_router`
 from the repository root. If the Mega answers PING but a UNO does not respond,
 check RX/TX crossover, common ground, serial port selection and UNO power.
-See the [wiring reference](../../docs/hardware/wiring.md) for pin assignments.
+See the [wiring reference](../wiring/wiring.md) for pin assignments.

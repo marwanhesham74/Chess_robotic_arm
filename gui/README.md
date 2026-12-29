@@ -16,12 +16,12 @@ preview the approach. Selecting a square marks a target. Execution requires
 a separate operator action. Gripper control remains interlocked with the Z
 cycle. Model joint states are derived from the controller state and provide
 no physical position measurement. Follow the
-[hardware startup procedure](../integration/README.md) before selecting
+[hardware startup procedure](../src/docs/integration.md) before selecting
 Hardware. **Software motion stop** sends a software stop request.
 
 ## Implementation
 
-The [planar ROS package](../src/planar_scara_test/) installs the GUI. The
+The [planar ROS package](../src/planar_scara_test) installs the GUI. The
 existing desktop module entry point remains available. The planar_gui
 executable opens the smaller RViz diagnostic console.
 
@@ -42,7 +42,7 @@ keeps the existing ownership rules.
 ## Running and troubleshooting
 
 After building and sourcing the workspace, run ./gui/launch_gui.sh from the
-repository root. Follow the [simulation guide](../simulation/README.md) to
+repository root. Follow the [simulation guide](../src/planar_scara_test/docs/simulation.md) to
 bring up planning and simulated controllers. Run the idle startup and board
 selection check without a display using the same sourced workspace.
 

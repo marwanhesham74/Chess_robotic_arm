@@ -6,7 +6,6 @@ build_dual/
 install_dual/
 log/
 tablet_logs/
-app/dist/
 
 # Local engineering records and generated workspaces
 .local-engineering/
@@ -43,9 +42,11 @@ secrets.json
 
 /symlink_install_manifest.txt
 *.bak_*
-/app/laptop/backup_startup_*/
 env/
 *.asv
 *.out
 .DS_Store
 Thumbs.db
+
+/src/.workspace/
+/gui/tablet_web/dist/
