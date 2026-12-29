@@ -1,0 +1,73 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+- Class: rviz_common/Views
+  Name: Views
+Visualization Manager:
+  Global Options:
+    Fixed Frame: world
+  Displays:
+  - Class: rviz_default_plugins/RobotModel
+    Name: Actual robot (TF)
+    Enabled: true
+    Description Source: Topic
+    Description Topic:
+      Value: /robot_description
+      Durability Policy: Transient Local
+  - Class: rviz_default_plugins/MarkerArray
+    Name: Frame diagnostics
+    Enabled: true
+    Marker Topic:
+      Value: /scara_diagnostics/markers
+      Durability Policy: Transient Local
+    Topic:
+      Value: /scara_diagnostics/markers
+      Durability Policy: Transient Local
+  - Class: moveit_rviz_plugin/MotionPlanning
+    Name: Plan only preview
+    Enabled: true
+    Robot Description: robot_description
+    Planning Scene Topic: /monitored_planning_scene
+    Planned Path:
+      Trajectory Topic: /display_planned_path
+      Robot Alpha: 0.3
+    Planning Request:
+      Planning Group: robot1_planar
+      Query Goal State: false
+      Query Start State: false
+  - Class: rviz_default_plugins/InteractiveMarkers
+    Name: GUI clickable squares
+    Enabled: true
+    Update Topic: /planar_square_picker/update
+  - Class: rviz_default_plugins/MarkerArray
+    Name: GUI selected square and live TCP
+    Enabled: true
+    Topic:
+      Value: /planar/debug_markers
+    Marker Topic:
+      Value: /planar/debug_markers
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Close isometric diagnostics
+      Distance: 1.5
+      Pitch: 0.95
+      Yaw: 0.8
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.12
+      Near Clip Distance: 0.01
+      Invert Z Axis: false
+      Target Frame: world
+    Saved:
+    - Class: rviz_default_plugins/TopDownOrtho
+      Name: Top diagnostics
+      Scale: 400
+      X: 0
+      Y: 0
+      Angle: 0
+      Target Frame: world
+Window Geometry:
+  Width: 1400
+  Height: 1000

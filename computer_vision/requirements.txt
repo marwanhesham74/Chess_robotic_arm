@@ -1,0 +1,9 @@
+# CPU or CUDA builds of this matching pair should come from the appropriate PyTorch index.
+torch==2.13.0
+torchvision==0.28.0
+rfdetr==1.12.1
+supervision==0.29.1
+opencv-python==4.12.0.88
+numpy==2.2.6
+Pillow==12.3.0
+chess==1.11.2

@@ -1,31 +1,51 @@
-# Python
+node_modules/
+.venv-*/
 __pycache__/
-*.pyc
-.venv/
-venv/
-env/
+.pytest_cache/
+build_dual/
+install_dual/
+log/
+tablet_logs/
+app/dist/
 
-# MATLAB
-*.asv
-*.m~
-
-# ROS 2
+# Local engineering records and generated workspaces
+.local-engineering/
 build/
 install/
-log/
-
-# C/C++
-*.o
-*.out
-
-# IDE
+*.egg-info/
+.coverage*
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+!.env.example
 .vscode/
 .idea/
+*.user
+*.bak
+*.bak.*
+*.swp
+*~
+*.tmp
+*.apk
+*.aab
+*.elf
+*.hex
+*.o
+*.so
+*.pem
+*.key
+credentials.json
+secrets.json
+/backup/
+/.scara_patch_backups/
 
-# OS
+/symlink_install_manifest.txt
+*.bak_*
+/app/laptop/backup_startup_*/
+env/
+*.asv
+*.out
 .DS_Store
 Thumbs.db
-
-# Temporary
-*.tmp
-*.bak
